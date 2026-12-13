@@ -3,7 +3,6 @@ import io
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.responses import Response
 from PIL import Image
-from rembg import remove, new_session
 
 app = FastAPI(title="Studio BG API")
 session = None
@@ -11,6 +10,7 @@ session = None
 def get_session():
     global session
     if session is None:
+        from rembg import new_session
         session = new_session("u2netp")
     return session
 
@@ -21,10 +21,10 @@ def health_check():
 @app.post("/remove-bg")
 async def remove_bg(file: UploadFile = File(...)):
     try:
+        from rembg import remove
         contents = await file.read()
         input_image = Image.open(io.BytesIO(contents)).convert("RGBA")
 
-        # Limitar resolución máxima para proteger los 512 MB de RAM
         max_size = 1280
         if max(input_image.size) > max_size:
             input_image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
