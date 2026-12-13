@@ -1,35 +1,44 @@
+import gc
+import io
 from fastapi import FastAPI, File, UploadFile, HTTPException
 from fastapi.responses import Response
-from rembg import remove, new_session
 from PIL import Image
-import io
-import gc
+from rembg import remove, new_session
 
 app = FastAPI(title="Studio BG API")
-session = new_session("isnet-general-use")
+session = None
+
+def get_session():
+    global session
+    if session is None:
+        session = new_session("u2netp")
+    return session
 
 @app.get("/")
-def ping():
-    return {"status": "ready", "engine": "isnet-general-use"}
+def health_check():
+    return {"status": "ok", "model": "u2netp"}
 
 @app.post("/remove-bg")
 async def remove_bg(file: UploadFile = File(...)):
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(status_code=400, detail="Envía una imagen válida.")
-
     try:
-        raw_bytes = await file.read()
-        img = Image.open(io.BytesIO(raw_bytes)).convert("RGBA")
-        img.thumbnail((1400, 1400), Image.Resampling.LANCZOS)
-        result = remove(img, session=session)
+        contents = await file.read()
+        input_image = Image.open(io.BytesIO(contents)).convert("RGBA")
 
-        out_buffer = io.BytesIO()
-        result.save(out_buffer, format="PNG", optimize=True)
-        out_buffer.seek(0)
-        
-        del img, result
+        # Limitar resolución máxima para proteger los 512 MB de RAM
+        max_size = 1280
+        if max(input_image.size) > max_size:
+            input_image.thumbnail((max_size, max_size), Image.Resampling.LANCZOS)
+
+        output_image = remove(input_image, session=get_session())
+
+        buf = io.BytesIO()
+        output_image.save(buf, format="PNG")
+        result_bytes = buf.getvalue()
+
+        del contents, input_image, output_image, buf
         gc.collect()
-        
-        return Response(content=out_buffer.getvalue(), media_type="image/png")
+
+        return Response(content=result_bytes, media_type="image/png")
     except Exception as e:
+        gc.collect()
         raise HTTPException(status_code=500, detail=str(e))
